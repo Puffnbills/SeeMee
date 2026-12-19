@@ -125,9 +125,11 @@ export async function startStreamAction(_prev: ActionState, formData: FormData):
   const followers = await read((db) => followerIds(db, user.id));
   await pushNotify(followers, `${user.display_name} is live`, result.data.title);
   const liveInput = await createCloudflareLiveInput(result.data.title);
-  if (liveInput) await mutate((db) => attachIngest(db, result.data.id, liveInput));
+  if (liveInput.mode === "created") {
+    await mutate((db) => attachIngest(db, result.data.id, liveInput.input));
+  }
   refresh();
-  redirect(`/studio/${result.data.id}`);
+  redirect(`/studio/${result.data.id}${liveInput.mode === "error" ? "?cloudflare=error" : ""}`);
 }
 
 export async function updateStreamAction(_prev: ActionState, formData: FormData): Promise<ActionState> {

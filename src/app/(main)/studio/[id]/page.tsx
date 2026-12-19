@@ -5,12 +5,19 @@ import { endStreamAction } from "@/lib/actions";
 import { CATEGORY_CATALOG, LANGUAGES, PLACES, RATING_CATALOG } from "@/lib/constants";
 import { getCurrentUser } from "@/lib/current";
 import { read } from "@/lib/db";
+import { integrationStatus } from "@/lib/integrations/status";
 import { isAdmin } from "@/lib/logic";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
-export default async function StudioPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default async function StudioPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const [{ id }, query] = await Promise.all([params, searchParams]);
   const user = await getCurrentUser();
   if (!user) redirect(`/login?next=/studio/${id}`);
   const stream = await read((db) => db.streams.find((item) => item.id === id) ?? null);
@@ -21,10 +28,20 @@ export default async function StudioPage({ params }: { params: Promise<{ id: str
       <div className="grid gap-3">
         <PageHeader kicker="Studio" title={stream.title} subtitle={`Room ${stream.stream_room_id}`} />
         <LiveStage room={stream.stream_room_id} publish title={stream.title} status={stream.status} />
+        {query.cloudflare === "error" ? (
+          <p role="alert" className="rounded-xl border border-rose-300/30 bg-rose-300/10 p-3 text-sm text-rose-100">
+            Cloudflare could not create an ingest input. This room is open, but external ingest is unavailable; check
+            your Cloudflare account and API token.
+          </p>
+        ) : null}
         {stream.ingest_url ? (
           <p className="break-all text-xs text-white/50">Cloudflare ingest: {stream.ingest_url}</p>
         ) : (
-          <p className="text-xs text-white/50">Cloudflare Stream is not configured, so there is no ingest URL.</p>
+          <p className="text-xs text-white/50">
+            {integrationStatus().cloudflare
+              ? "Cloudflare Stream is configured, but this room has no ingest URL."
+              : "Cloudflare Stream is not configured, so there is no ingest URL."}
+          </p>
         )}
         <div className="flex gap-2">
           <Link className="btn" href={`/stream/${stream.id}`}>

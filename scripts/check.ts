@@ -1,4 +1,5 @@
 import { createSeed } from "../src/lib/seed";
+import { createCloudflareLiveInput } from "../src/lib/integrations/cloudflare";
 import { diffById } from "../src/lib/schema";
 import {
   canGoLive,
@@ -12,6 +13,44 @@ import {
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
+}
+
+async function checkCloudflareProvisioning() {
+  const keys = ["CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_STREAM_CUSTOMER_CODE"] as const;
+  const previous = keys.map((key) => [key, process.env[key]] as const);
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const key of keys) delete process.env[key];
+    assert((await createCloudflareLiveInput("Demo room")).mode === "disabled", "Cloudflare disabled mode");
+
+    process.env.CLOUDFLARE_ACCOUNT_ID = "account";
+    process.env.CLOUDFLARE_API_TOKEN = "token";
+    globalThis.fetch = async () => new Response("{}", { status: 500 });
+    assert((await createCloudflareLiveInput("Demo room")).mode === "error", "Cloudflare API failure mode");
+
+    process.env.CLOUDFLARE_STREAM_CUSTOMER_CODE = "customer";
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          success: true,
+          result: { uid: "input-id", rtmps: { url: "rtmps://ingest/", streamKey: "key" } },
+        }),
+        { status: 200 },
+      );
+    const result = await createCloudflareLiveInput("Demo room");
+    assert(result.mode === "created", "Cloudflare successful mode");
+    assert(result.input.ingestUrl === "rtmps://ingest/key", "Cloudflare ingest URL");
+    assert(
+      result.input.playbackUrl === "https://customer-customer.cloudflarestream.com/input-id/manifest/video.m3u8",
+      "Cloudflare playback URL",
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of previous) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 }
 
 const db = createSeed();
@@ -95,4 +134,9 @@ assert(diff.upserts.length === 2 && diff.deletes.length === 0, "diff upsert");
 const removed = diffById([{ id: "a" }, { id: "b" }], [{ id: "a" }]);
 assert(removed.deletes.join() === "b", "diff delete");
 
-console.log("seemee checks passed");
+checkCloudflareProvisioning()
+  .then(() => console.log("seemee checks passed"))
+  .catch((error: unknown) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
